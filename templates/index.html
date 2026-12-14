@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnChord</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <main class="canvas">
+    <div class="ambient" aria-hidden="true">
+      <div class="blob blob-a"></div>
+      <div class="blob blob-b"></div>
+      <div class="blob blob-c"></div>
+      <div class="blob blob-d"></div>
+    </div>
+
+    <header class="topbar">
+      <button class="brand" type="button" aria-label="Reset selected notes">
+        <span class="brand-mark">e</span>
+        <span>nchord</span>
+      </button>
+      <button class="achievements-button" type="button" aria-expanded="false" aria-controls="achievements">
+        <span>Discoveries</span>
+        <span class="achievement-count">0</span>
+      </button>
+    </header>
+
+    <section class="stage" aria-label="Chord discovery piano">
+      <div class="feedback" aria-live="polite">
+        <p class="eyebrow" id="statusLabel">Silence</p>
+        <h1 id="chordName">Play a chord</h1>
+        <p class="hint" id="chordHint">Choose up to four notes</p>
+      </div>
+
+      <div class="piano-shell">
+        <div id="piano" class="piano" role="group" aria-label="C4 to C5 piano keys"></div>
+      </div>
+
+      <div class="actions">
+        <button id="playChord" class="text-button" type="button">Hear chord</button>
+        <button id="clearNotes" class="text-button" type="button">Clear</button>
+      </div>
+    </section>
+
+    <aside id="achievements" class="achievements" aria-hidden="true">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Collection</p>
+          <h2>Discoveries</h2>
+        </div>
+        <button id="closeAchievements" class="close-button" type="button" aria-label="Close discoveries">×</button>
+      </div>
+      <div id="achievementList" class="achievement-list"></div>
+    </aside>
+  </main>
+</body>
+</html>
