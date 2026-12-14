@@ -32,16 +32,11 @@
       <div class="feedback" aria-live="polite">
         <p class="eyebrow" id="statusLabel">Silence</p>
         <h1 id="chordName">Play a chord</h1>
-        <p class="hint" id="chordHint">Choose up to four notes</p>
+        <p class="hint" id="chordHint"></p>
       </div>
 
       <div class="piano-shell">
         <div id="piano" class="piano" role="group" aria-label="C4 to C5 piano keys"></div>
-      </div>
-
-      <div class="actions">
-        <button id="playChord" class="text-button" type="button">Hear chord</button>
-        <button id="clearNotes" class="text-button" type="button">Clear</button>
       </div>
     </section>
 
@@ -55,6 +50,9 @@
       </div>
       <div id="achievementList" class="achievement-list"></div>
     </aside>
+
+    <div class="cursor-orb" aria-hidden="true"></div>
+    <div class="cursor-trail" aria-hidden="true"></div>
   </main>
 </body>
 </html>

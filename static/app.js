@@ -28,6 +28,18 @@ const chordPatterns = [
   { name: "Minor 6", intervals: [0, 3, 7, 9], family: "minor6", colors: ["#72bac0", "#99aa82", "#c99aae", "#849ad1"] }
 ];
 
+const chordNotation = {
+  "Major": "", "Minor": "m", "Diminished": "°", "Suspended 2": "sus2",
+  "Suspended 4": "sus4", "Augmented": "+", "Major 7": "maj7", "Minor 7": "m7",
+  "Dominant 7": "7", "Diminished 7": "°7", "Major 6": "6", "Minor 6": "m6"
+};
+
+const intervalLabels = {
+  0: "root", 2: "2nd", 3: "minor 3rd", 4: "major 3rd", 5: "4th",
+  6: "diminished 5th", 7: "5th", 8: "augmented 5th", 9: "6th",
+  10: "minor 7th", 11: "major 7th"
+};
+
 const piano = document.querySelector("#piano");
 const canvas = document.querySelector(".canvas");
 const chordName = document.querySelector("#chordName");
@@ -39,7 +51,13 @@ const achievements = document.querySelector("#achievements");
 
 let selected = new Set();
 let synth = null;
-let discoveries = new Set(JSON.parse(sessionStorage.getItem("enchord-discoveries") || "[]"));
+let discoveries = new Map();
+const storedDiscoveries = JSON.parse(sessionStorage.getItem("enchord-discoveries") || "[]");
+for (const entry of storedDiscoveries) {
+  if (Array.isArray(entry)) discoveries.set(entry[0], entry[1]);
+  else if (typeof entry === "string") discoveries.set(entry, null);
+}
+let lastAutoPlayed = "";
 
 function notePitchClass(note) {
   return pitchClass[note.replace(/[0-9]/g, "")];
@@ -52,7 +70,7 @@ for (const [note, label, type] of notes) {
   key.dataset.note = note;
   key.setAttribute("aria-label", `Play ${label}`);
   key.setAttribute("aria-pressed", "false");
-  key.innerHTML = `<span class="key-label">${label}</span>`;
+  key.innerHTML = "";
   key.addEventListener("click", () => toggleNote(note, key));
   piano.appendChild(key);
 }
@@ -73,13 +91,8 @@ async function ensureSynth() {
 async function toggleNote(note, key) {
   if (selected.has(note)) {
     selected.delete(note);
-  } else if (selected.size < 4) {
-    selected.add(note);
   } else {
-    const first = selected.values().next().value;
-    selected.delete(first);
-    document.querySelector(`[data-note="${first}"]`)?.classList.remove("active");
-    document.querySelector(`[data-note="${first}"]`)?.setAttribute("aria-pressed", "false");
+    if (selected.size >= 4) return;
     selected.add(note);
   }
 
@@ -87,7 +100,17 @@ async function toggleNote(note, key) {
   key.setAttribute("aria-pressed", selected.has(note) ? "true" : "false");
 
   const audio = await ensureSynth();
-  if (audio && selected.has(note)) audio.triggerAttackRelease(note, "8n");
+  const detectedAfterClick = detectChord();
+  if (detectedAfterClick) {
+    const signature = `${pitchName[detectedAfterClick.root]} ${detectedAfterClick.pattern.name}`;
+    if (signature !== lastAutoPlayed) {
+      lastAutoPlayed = signature;
+      if (audio) audio.triggerAttackRelease([...selected], "2n");
+    }
+  } else {
+    lastAutoPlayed = "";
+    if (audio && selected.has(note)) audio.triggerAttackRelease(note, "8n");
+  }
   updateInterface();
 }
 
@@ -118,48 +141,156 @@ function updateInterface() {
   if (!selected.size) {
     statusLabel.textContent = "Silence";
     chordName.textContent = "Play a chord";
-    chordHint.textContent = "Choose up to four notes";
+    chordHint.textContent = "";
+    applyPalette(["#d8d8d2", "#e4e4de", "#cbcdd0", "#e9e8e2"]);
   } else if (detected) {
     const discovery = `${pitchName[detected.root]} ${detected.pattern.name}`;
     statusLabel.textContent = detected.pattern.family;
     chordName.textContent = discovery;
-    chordHint.textContent = "Discovered";
-    applyPalette(detected.pattern.colors);
-    addDiscovery(discovery, pitchName[detected.root]);
+    chordHint.textContent = "";
+    applyPalette(moodPalettes[detected.pattern.family] || detected.pattern.colors, detected.pattern.family, detected.root);
+    canvas.classList.add("chord");
+    addDiscovery(discovery, pitchName[detected.root], detected);
   } else {
     statusLabel.textContent = `${selected.size} note${selected.size === 1 ? "" : "s"} selected`;
     chordName.textContent = selected.size === 1 ? pitchName[notePitchClass([...selected][0])] : "Unresolved";
-    chordHint.textContent = selected.size === 1 ? "Add another note" : "Try another combination";
-    applyPalette(["#d8d8d2", "#e4e4de", "#cbcdd0", "#e9e8e2"]);
+    chordHint.textContent = "";
+    applyUnresolvedGrey(selected.size);
   }
 
   renderAchievements();
 }
 
-function applyPalette(colors) {
+function applyPalette(colors, mood = "idle", root = 0) {
   document.documentElement.style.setProperty("--c1", colors[0]);
   document.documentElement.style.setProperty("--c2", colors[1]);
   document.documentElement.style.setProperty("--c3", colors[2]);
   document.documentElement.style.setProperty("--c4", colors[3]);
+  document.documentElement.style.setProperty("--chord-glow", colors[0]);
+
+  const moodHue = {
+    idle: 220, major: 8, minor: 218, diminished: 255, suspended: 156,
+    augmented: 302, major7: 32, minor7: 205, dominant7: 18,
+    diminished7: 270, major6: 48, minor6: 188
+  };
+  const moodSaturation = {
+    idle: 18, major: 58, minor: 38, diminished: 16, suspended: 42,
+    augmented: 68, major7: 52, minor7: 34, dominant7: 62,
+    diminished7: 20, major6: 48, minor6: 32
+  };
+  const hue = mood === "idle" ? 220 : (moodHue[mood] + root * 7 + 360) % 360;
+  document.documentElement.style.setProperty("--ambient-hue", hue);
+  document.documentElement.style.setProperty("--ambient-saturation", `${moodSaturation[mood] || 20}%`);
 }
 
-function addDiscovery(name, symbol) {
+function applyUnresolvedGrey(count) {
+  const palettes = {
+    1: ["#d3d3ce", "#deded8", "#c8c9c5", "#e4e4de"],
+    2: ["#bdbdb7", "#ccccca", "#b5b6b2", "#d2d2cc"],
+    3: ["#9f9f99", "#b3b3ad", "#969892", "#bcbcb5"],
+    4: ["#858580", "#9b9b95", "#777973", "#a6a69f"]
+  };
+  applyPalette(palettes[count] || palettes[4]);
+  document.documentElement.style.setProperty("--ambient-hue", "220");
+  document.documentElement.style.setProperty("--ambient-saturation", `${18 + count * 2}%`);
+}
+
+function addDiscovery(name, symbol, detected) {
   if (discoveries.has(name)) return;
-  discoveries.add(name);
-  sessionStorage.setItem("enchord-discoveries", JSON.stringify([...discoveries].map(item => item)));
+  // Discovery reveal is handled after the session record is saved below.
+  const rootName = pitchName[detected.root];
+  const breakdown = detected.pattern.intervals.map(interval => {
+    const noteName = pitchName[(detected.root + interval) % 12];
+    return `${noteName} · ${intervalLabels[interval]}`;
+  });
+  discoveries.set(name, {
+    symbol,
+    notation: `${rootName}${chordNotation[detected.pattern.name]}`,
+    breakdown,
+    formula: `${detected.pattern.intervals.join("–")} semitones`,
+    family: detected.pattern.family
+  });
+  sessionStorage.setItem("enchord-discoveries", JSON.stringify([...discoveries.entries()]));
+  showDiscoveryReveal(name);
+}
+
+function showDiscoveryReveal(name) {
+  const existing = document.querySelector(".discovery-toast");
+  existing?.remove();
+  const toast = document.createElement("div");
+  toast.className = "discovery-toast";
+  toast.innerHTML = `<span>New discovery</span><strong>${name}</strong>`;
+  canvas.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add("visible"));
+  canvas.classList.remove("discovery-pop");
+  void canvas.offsetWidth;
+  canvas.classList.add("discovery-pop");
+  window.setTimeout(() => {
+    toast.classList.remove("visible");
+    window.setTimeout(() => toast.remove(), 500);
+  }, 2200);
 }
 
 function renderAchievements() {
   countElement.textContent = discoveries.size;
+
+  const groups = [
+    { title: "Major chords", families: ["major", "major6"] },
+    { title: "Minor chords", families: ["minor", "minor6"] },
+    { title: "Seventh chords", families: ["major7", "minor7", "dominant7", "diminished7"] },
+    { title: "Suspended chords", families: ["suspended"] },
+    { title: "Altered chords", families: ["diminished", "augmented"] }
+  ];
+
   if (!discoveries.size) {
-    achievementList.innerHTML = `<p class="achievement-empty">No discoveries yet.<br>Build a recognized chord to begin.</p>`;
-    return;
+    achievementList.innerHTML = `<p class="achievement-empty">Discover your first chord.</p>`;
+  } else {
+    achievementList.innerHTML = "";
   }
 
-  achievementList.innerHTML = [...discoveries].map(name => {
-    const symbol = name.split(" ")[0];
-    return `<div class="achievement"><span class="achievement-symbol">${symbol}</span><span class="achievement-name">${name}</span></div>`;
-  }).join("");
+  for (const group of groups) {
+    const entries = [...discoveries.entries()].filter(([name, details]) => {
+      let family = details?.family;
+      if (!family) {
+        if (/Major 7|Minor 7|Dominant 7|Diminished 7/.test(name)) family = name.includes("Major 7") ? "major7" : name.includes("Minor 7") ? "minor7" : name.includes("Dominant 7") ? "dominant7" : "diminished7";
+        else if (/Major 6/.test(name)) family = "major6";
+        else if (/Minor 6/.test(name)) family = "minor6";
+        else if (/Suspended/.test(name)) family = "suspended";
+        else if (/Augmented/.test(name)) family = "augmented";
+        else if (/Diminished/.test(name)) family = "diminished";
+        else if (/Minor/.test(name)) family = "minor";
+        else if (/Major/.test(name)) family = "major";
+      }
+      return group.families.includes(family);
+    });
+
+    const roots = new Set(entries.map(([name, details]) => details?.symbol || name.split(" ")[0]).filter(Boolean));
+    const section = document.createElement("section");
+    section.className = "discovery-group";
+    section.innerHTML = `
+      <div class="group-heading">
+        <h3>${group.title}</h3>
+        <span>${roots.size}/12 roots</span>
+      </div>
+      <div class="group-progress"><span style="width:${Math.min(100, roots.size / 12 * 100)}%"></span></div>
+      <div class="group-chords"></div>`;
+
+    const chordContainer = section.querySelector(".group-chords");
+    if (entries.length) {
+      chordContainer.innerHTML = entries.map(([name, details]) => `
+        <div class="achievement compact">
+          <span class="achievement-symbol">${details?.symbol || name.split(" ")[0]}</span>
+          <div class="achievement-info">
+            <span class="achievement-name">${name}</span>
+            <span class="achievement-notation">${details?.notation || name}</span>
+            <span class="achievement-breakdown">${details?.breakdown ? details.breakdown.join(" · ") : ""}</span>
+          </div>
+        </div>`).join("");
+    } else {
+      chordContainer.innerHTML = `<p class="group-empty">No discoveries</p>`;
+    }
+    achievementList.appendChild(section);
+  }
 }
 
 function clearNotes() {
@@ -169,18 +300,10 @@ function clearNotes() {
     key.setAttribute("aria-pressed", "false");
   });
   applyPalette(["#d8d8d2", "#e4e4de", "#cbcdd0", "#e9e8e2"]);
+  lastAutoPlayed = "";
+  canvas.classList.remove("chord");
   updateInterface();
 }
-
-async function playSelectedChord() {
-  if (!selected.size) return;
-  const audio = await ensureSynth();
-  if (audio) audio.triggerAttackRelease([...selected], "2n");
-}
-
-document.querySelector("#clearNotes").addEventListener("click", clearNotes);
-document.querySelector("#playChord").addEventListener("click", playSelectedChord);
-document.querySelector(".brand").addEventListener("click", clearNotes);
 
 document.querySelector(".achievements-button").addEventListener("click", event => {
   achievements.classList.add("open");
@@ -194,4 +317,184 @@ document.querySelector("#closeAchievements").addEventListener("click", () => {
   document.querySelector(".achievements-button").setAttribute("aria-expanded", "false");
 });
 
+document.querySelector(".brand")?.addEventListener("click", clearNotes);
+
+const moodPalettes = {
+  major: ["#ffae7d", "#ffd66e", "#72c8a4", "#809cff"],
+  minor: ["#6aa7c8", "#858bd1", "#b18bc2", "#74bba9"],
+  diminished: ["#74758a", "#9a7d98", "#668789", "#a68a72"],
+  suspended: ["#73c7b1", "#b8d78d", "#70bdd8", "#d8ca76"],
+  augmented: ["#ff6878", "#ffb23e", "#be69df", "#5fa8ff"],
+  major7: ["#ffd36f", "#ff9db0", "#70cba2", "#7ba8ef"],
+  minor7: ["#62aeb5", "#7d95c9", "#a68bc9", "#cf8eaa"],
+  dominant7: ["#ff765f", "#ffc44d", "#3bb9a5", "#a27bd2"],
+  diminished7: ["#666d8f", "#8a7497", "#567f7e", "#977462"],
+  major6: ["#ffad70", "#efd15d", "#75c79a", "#75acd8"],
+  minor6: ["#72aeb7", "#98a985", "#bd8ba4", "#6f91c5"]
+};
+
+const blobNodes = [...document.querySelectorAll(".blob")];
+const mouse = { x: -1000, y: -1000, active: false };
+
+const blobStarts = [
+  [0.06, 0.08], [0.72, 0.12], [0.12, 0.72], [0.68, 0.68]
+];
+
+const blobs = blobNodes.map((element, index) => {
+  element.style.left = "0";
+  element.style.right = "auto";
+  element.style.top = "0";
+  element.style.bottom = "auto";
+  const angle = index * Math.PI * 0.5;
+  const [startX, startY] = blobStarts[index];
+  return {
+    element,
+    index,
+    x: window.innerWidth * startX,
+    y: window.innerHeight * startY,
+    vx: Math.cos(angle) * 0.35,
+    vy: Math.sin(angle) * 0.35,
+    phase: angle
+  };
+});
+
+canvas.addEventListener("pointermove", event => {
+  mouse.x = event.clientX;
+  mouse.y = event.clientY;
+  mouse.active = true;
+});
+canvas.addEventListener("pointerleave", () => { mouse.active = false; });
+
+let previousTime = performance.now();
+function animateBlobs(time) {
+  const dt = Math.min((time - previousTime) / 16.67, 2);
+  previousTime = time;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const chordMode = canvas.classList.contains("chord");
+
+  for (let i = 0; i < blobs.length; i++) {
+    const blob = blobs[i];
+    const seconds = time * 0.001;
+
+    if (chordMode) {
+      const orbitRadiusX = Math.min(width * 0.34, 520);
+      const orbitRadiusY = Math.min(height * 0.30, 300);
+      const angle = seconds * (0.16 + i * 0.025) + blob.phase;
+      const centerX = width * 0.5;
+      const centerY = height * 0.52;
+      const targetX = centerX + Math.cos(angle) * orbitRadiusX * (0.55 + i * 0.09);
+      const targetY = centerY + Math.sin(angle * 1.17) * orbitRadiusY * (0.6 + i * 0.08);
+      blob.vx += (targetX - blob.x) * 0.0009 * dt;
+      blob.vy += (targetY - blob.y) * 0.0009 * dt;
+    } else {
+      const idlePhase = seconds * (0.18 + i * 0.012) + blob.phase;
+      const driftX = width * (0.12 + i * 0.20) + Math.cos(idlePhase) * width * 0.20;
+      const driftY = height * (0.14 + (i % 2) * 0.52) + Math.sin(idlePhase * 1.27) * height * 0.22;
+      const targetX = Math.max(-width * 0.05, Math.min(width * 0.92, driftX));
+      const targetY = Math.max(-height * 0.04, Math.min(height * 0.86, driftY));
+      blob.vx += (targetX - blob.x) * 0.0012 * dt;
+      blob.vy += (targetY - blob.y) * 0.0012 * dt;
+    }
+
+    for (let j = i + 1; j < blobs.length; j++) {
+      const other = blobs[j];
+      const dx = other.x - blob.x;
+      const dy = other.y - blob.y;
+      const distance = Math.max(Math.hypot(dx, dy), 1);
+      const influence = chordMode ? 520 : 260;
+      if (distance < influence) {
+        const force = (influence - distance) / influence * (chordMode ? 0.018 : 0.012);
+        const normalX = dx / distance;
+        const normalY = dy / distance;
+        blob.vx -= normalX * force * dt;
+        blob.vy -= normalY * force * dt;
+        other.vx += normalX * force * dt;
+        other.vy += normalY * force * dt;
+      }
+    }
+
+    if (mouse.active) {
+      const dx = blob.x - mouse.x;
+      const dy = blob.y - mouse.y;
+      const distance = Math.max(Math.hypot(dx, dy), 1);
+      if (distance < 280) {
+        const force = (280 - distance) / 280 * (chordMode ? 0.11 : 0.055);
+        blob.vx += dx / distance * force * dt;
+        blob.vy += dy / distance * force * dt;
+      }
+    }
+
+    blob.vx *= chordMode ? 0.985 : 0.978;
+    blob.vy *= chordMode ? 0.985 : 0.978;
+    blob.x += blob.vx * dt;
+    blob.y += blob.vy * dt;
+
+    const margin = 150;
+    blob.x = Math.max(-margin, Math.min(width - 250, blob.x));
+    blob.y = Math.max(-margin, Math.min(height - 250, blob.y));
+
+    const scale = chordMode ? 1.08 + Math.sin(seconds * 0.8 + i) * 0.08 : 0.82 + Math.sin(seconds * 0.45 + i) * 0.05;
+    const rotation = Math.sin(seconds * (0.18 + i * 0.02) + blob.phase) * 18;
+    blob.element.style.transform = `translate3d(${blob.x}px, ${blob.y}px, 0) scale(${scale}) rotate(${rotation}deg)`;
+  }
+
+  requestAnimationFrame(animateBlobs);
+}
+
+requestAnimationFrame(animateBlobs);
 renderAchievements();
+
+const cursorOrb = document.querySelector(".cursor-orb");
+const cursorTrail = document.querySelector(".cursor-trail");
+let cursorX = window.innerWidth / 2;
+let cursorY = window.innerHeight / 2;
+let orbX = cursorX;
+let orbY = cursorY;
+let previousCursorX = cursorX;
+let previousCursorY = cursorY;
+
+canvas.addEventListener("pointermove", event => {
+  cursorX = event.clientX;
+  cursorY = event.clientY;
+  cursorOrb?.classList.add("visible");
+
+  const dx = cursorX - previousCursorX;
+  const dy = cursorY - previousCursorY;
+  const speed = Math.hypot(dx, dy);
+  if (speed > 3 && cursorTrail) {
+    const drop = document.createElement("span");
+    drop.className = "cursor-drop";
+    drop.style.left = `${cursorX}px`;
+    drop.style.top = `${cursorY}px`;
+    drop.style.setProperty("--drift-x", `${-dx * 1.8 + (Math.random() - .5) * 18}px`);
+    drop.style.setProperty("--drift-y", `${-dy * 1.2 + (Math.random() - .5) * 18}px`);
+    drop.style.setProperty("--drift-r", `${Math.round((Math.random() - .5) * 180)}deg`);
+    const hue = getComputedStyle(document.documentElement).getPropertyValue("--ambient-hue").trim() || "220";
+    drop.style.setProperty("--trail-color", `hsla(${hue}, 55%, 58%, .24)`);
+    cursorTrail.appendChild(drop);
+    window.setTimeout(() => drop.remove(), 550);
+  }
+  previousCursorX = cursorX;
+  previousCursorY = cursorY;
+});
+
+canvas.addEventListener("pointerleave", () => cursorOrb?.classList.remove("visible"));
+canvas.addEventListener("pointerdown", () => cursorOrb?.classList.add("pressed"));
+canvas.addEventListener("pointerup", () => cursorOrb?.classList.remove("pressed"));
+
+function animateCursor() {
+  orbX += (cursorX - orbX) * 0.42;
+  orbY += (cursorY - orbY) * 0.42;
+  const dx = cursorX - orbX;
+  const dy = cursorY - orbY;
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+  const stretch = Math.min(1.55, 1 + Math.hypot(dx, dy) / 38);
+  if (cursorOrb) {
+    cursorOrb.style.left = `${orbX}px`;
+    cursorOrb.style.top = `${orbY}px`;
+    cursorOrb.style.transform = `translate(-50%, -50%) rotate(${angle}deg) scale(${stretch}, ${1 / Math.sqrt(stretch)})`;
+  }
+  requestAnimationFrame(animateCursor);
+}
+animateCursor();
