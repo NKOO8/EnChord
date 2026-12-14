@@ -155,6 +155,7 @@ function updateInterface() {
     statusLabel.textContent = `${selected.size} note${selected.size === 1 ? "" : "s"} selected`;
     chordName.textContent = selected.size === 1 ? pitchName[notePitchClass([...selected][0])] : "Unresolved";
     chordHint.textContent = "";
+    canvas.classList.add(`unresolved-${selected.size}`);
     applyUnresolvedGrey(selected.size);
   }
 
@@ -378,15 +379,15 @@ function animateBlobs(time) {
     const seconds = time * 0.001;
 
     if (chordMode) {
-      const orbitRadiusX = Math.min(width * 0.34, 520);
-      const orbitRadiusY = Math.min(height * 0.30, 300);
-      const angle = seconds * (0.16 + i * 0.025) + blob.phase;
-      const centerX = width * 0.5;
-      const centerY = height * 0.52;
-      const targetX = centerX + Math.cos(angle) * orbitRadiusX * (0.55 + i * 0.09);
-      const targetY = centerY + Math.sin(angle * 1.17) * orbitRadiusY * (0.6 + i * 0.08);
-      blob.vx += (targetX - blob.x) * 0.0009 * dt;
-      blob.vy += (targetY - blob.y) * 0.0009 * dt;
+      const flowCenters = [
+        [0.18, 0.20], [0.78, 0.18], [0.20, 0.76], [0.76, 0.72]
+      ];
+      const [baseX, baseY] = flowCenters[i];
+      const angle = seconds * (0.20 + i * 0.018) + blob.phase;
+      const targetX = width * baseX + Math.cos(angle * (1.15 + i * .07)) * width * 0.12;
+      const targetY = height * baseY + Math.sin(angle * (0.82 + i * .09)) * height * 0.14;
+      blob.vx += (targetX - blob.x) * 0.0018 * dt;
+      blob.vy += (targetY - blob.y) * 0.0018 * dt;
     } else {
       const idlePhase = seconds * (0.18 + i * 0.012) + blob.phase;
       const driftX = width * (0.12 + i * 0.20) + Math.cos(idlePhase) * width * 0.20;
@@ -498,3 +499,15 @@ function animateCursor() {
   requestAnimationFrame(animateCursor);
 }
 animateCursor();
+
+document.addEventListener("pointerover", event => {
+  if (event.target.closest("button, [role='button']")) {
+    cursorOrb?.classList.add("interactive");
+  }
+});
+
+document.addEventListener("pointerout", event => {
+  if (event.target.closest("button, [role='button']")) {
+    cursorOrb?.classList.remove("interactive");
+  }
+});
