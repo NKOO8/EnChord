@@ -51,6 +51,7 @@ const achievements = document.querySelector("#achievements");
 
 let selected = new Set();
 let synth = null;
+let jingleSynth = null;
 let discoveries = new Map();
 const storedDiscoveries = JSON.parse(sessionStorage.getItem("enchord-discoveries") || "[]");
 for (const entry of storedDiscoveries) {
@@ -160,7 +161,15 @@ function updateInterface() {
     applyUnresolvedGrey(selected.size);
   }
 
+  updateActiveKeyFill(detected);
   renderAchievements();
+}
+
+function updateActiveKeyFill(detected) {
+  document.querySelectorAll(".key.active").forEach(key => {
+    key.style.removeProperty("background");
+    key.style.removeProperty("border-color");
+  });
 }
 
 function applyPalette(colors, mood = "idle", root = 0) {
@@ -213,7 +222,36 @@ function addDiscovery(name, symbol, detected) {
     family: detected.pattern.family
   });
   sessionStorage.setItem("enchord-discoveries", JSON.stringify([...discoveries.entries()]));
+  playDiscoveryJingle(detected);
   showDiscoveryReveal(name);
+}
+
+async function playDiscoveryJingle(detected) {
+  if (!window.Tone) return;
+  await Tone.start();
+  if (!jingleSynth) {
+    jingleSynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: "sine" },
+      envelope: { attack: 0.015, decay: 0.18, sustain: 0.12, release: 0.5 }
+    }).toDestination();
+    jingleSynth.volume.value = -18;
+  }
+
+  const octave = 5;
+  const notesToPlay = detected.pattern.intervals.map((interval, index) => {
+    const semitone = detected.root + interval;
+    const raisedOctave = octave + Math.floor(semitone / 12);
+    const toneName = pitchName[semitone % 12].replace("♯", "#");
+    return `${toneName}${raisedOctave}`;
+  });
+
+  const start = Tone.now() + 0.12;
+  notesToPlay.forEach((note, index) => {
+    jingleSynth.triggerAttackRelease(note, "16n", start + index * 0.09);
+  });
+
+  const rootName = pitchName[detected.root].replace("♯", "#");
+  jingleSynth.triggerAttackRelease(`${rootName}${octave + 1}`, "8n", start + notesToPlay.length * 0.09);
 }
 
 function showDiscoveryReveal(name) {
