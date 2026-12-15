@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f2">
+  <title>EnChord</title>
+  <link rel="stylesheet" href="./static/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" defer></script>
+  <script src="./static/app.js" defer></script>
+</head>
+<body>
+  <main class="canvas">
+    <div class="ambient" aria-hidden="true">
+      <div class="blob blob-a"></div>
+      <div class="blob blob-b"></div>
+      <div class="blob blob-c"></div>
+      <div class="blob blob-d"></div>
+    </div>
+
+    <header class="topbar">
+      <button class="brand" type="button" aria-label="Reset selected notes">
+        <span class="brand-mark">e</span>
+        <span>nchord</span>
+      </button>
+      <button class="achievements-button" type="button" aria-expanded="false" aria-controls="achievements">
+        <span>Discoveries</span>
+        <span class="achievement-count">0</span>
+      </button>
+    </header>
+
+    <section class="stage" aria-label="Chord discovery piano">
+      <div class="feedback" aria-live="polite">
+        <p class="eyebrow" id="statusLabel">Silence</p>
+        <h1 id="chordName">Try a chord</h1>
+        <p class="hint" id="chordHint"></p>
+      </div>
+
+      <div class="piano-shell">
+        <div id="piano" class="piano" role="group" aria-label="C4 to C5 piano keys"></div>
+      </div>
+    </section>
+
+    <aside id="achievements" class="achievements" aria-hidden="true">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Collection</p>
+          <h2>Discoveries</h2>
+        </div>
+        <button id="closeAchievements" class="close-button" type="button" aria-label="Close discoveries">×</button>
+      </div>
+      <div id="achievementList" class="achievement-list"></div>
+    </aside>
+
+    <div class="cursor-orb" aria-hidden="true"></div>
+    <div class="cursor-trail" aria-hidden="true"></div>
+  </main>
+</body>
+</html>

@@ -1,8 +1,20 @@
 # EnChord
 
-A minimal, single-page Flask piano for discovering and collecting chords.
+A minimal, single-page piano for discovering and collecting chords.
 
-## Run locally
+## GitHub Pages
+
+The site is static and deploys automatically through `.github/workflows/pages.yml` when changes are pushed to `main`.
+
+Before deployment, enable GitHub Pages in repository settings:
+
+1. Open **Settings → Pages**.
+2. Set **Source** to **GitHub Actions**.
+3. Push to `main`.
+
+The deployed entry point is `index.html`; it loads `static/style.css` and `static/app.js` directly.
+
+## Optional local Flask development
 
 ```bash
 python -m pip install -r requirements.txt
