@@ -189,18 +189,19 @@ button { font: inherit; color: inherit; }
 
 .tutorial-marker {
   position: absolute;
-  bottom: 21px;
+  z-index: 8;
+  left: 50%;
+  bottom: 20px;
   width: 12px;
   height: 12px;
   border: 1px solid #171916;
   border-radius: 50%;
   background: transparent;
   transform: translateX(-50%);
+  pointer-events: none;
 }
 
-.tutorial-marker[data-tutorial-note="C4"] { left: 6.25%; }
-.tutorial-marker[data-tutorial-note="E4"] { left: 31.25%; }
-.tutorial-marker[data-tutorial-note="G4"] { left: 56.25%; }
+.key.black .tutorial-marker { bottom: 7px; }
 
 .tutorial-marker.reached {
   border-color: #171916;

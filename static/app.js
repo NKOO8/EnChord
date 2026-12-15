@@ -28,6 +28,12 @@ const chordPatterns = [
   { name: "Minor 6", intervals: [0, 3, 7, 9], family: "minor6", colors: ["#72bac0", "#99aa82", "#c99aae", "#849ad1"] }
 ];
 
+const hintChordOrder = [
+  [7, "Major"], [9, "Minor"], [5, "Major"], [2, "Minor"],
+  [4, "Minor"], [2, "Major"], [0, "Minor"], [7, "Minor"],
+  [5, "Minor"], [4, "Major"], [9, "Major"], [11, "Minor"]
+];
+
 const chordNotation = {
   "Major": "", "Minor": "m", "Diminished": "°", "Suspended 2": "sus2",
   "Suspended 4": "sus4", "Augmented": "+", "Major 7": "maj7", "Minor 7": "m7",
@@ -54,13 +60,32 @@ let synth = null;
 let jingleSynth = null;
 let discoveries = new Map();
 const tutorialMarkers = document.querySelector(".tutorial-markers");
-const tutorialComplete = sessionStorage.getItem("enchord-tutorial-complete") === "true";
+let firstTutorialComplete = sessionStorage.getItem("enchord-tutorial-complete") === "true";
 const storedDiscoveries = JSON.parse(sessionStorage.getItem("enchord-discoveries") || "[]");
 for (const entry of storedDiscoveries) {
   if (Array.isArray(entry)) discoveries.set(entry[0], entry[1]);
   else if (typeof entry === "string") discoveries.set(entry, null);
 }
 let lastAutoPlayed = "";
+let chordFadeTimer = null;
+const hintProgress = JSON.parse(sessionStorage.getItem("enchord-hint-progress") || "{}");
+let hintTarget = null;
+let hintTimer = null;
+let hintStageTimer = null;
+let lastSuccessAt = 0;
+let lastObservedChord = null;
+let consecutiveSuccesses = Math.max(0, Number(hintProgress.streak) || 0);
+let frustrationScore = Math.max(0, Number(hintProgress.frustration) || 0);
+let earlyFailures = Math.max(0, Number(hintProgress.earlyFailures) || 0);
+let earlyChordSamples = Array.isArray(hintProgress.earlyChordSamples) ? hintProgress.earlyChordSamples : [];
+let hintPending = false;
+let lastMeaningfulActivityAt = Date.now();
+let lastPianoPointerSignalAt = 0;
+let lastFailedCombination = "";
+const noteToggleHistory = new Map();
+const noteToggleLastSignal = new Map();
+let noteFidgetStressAt = 0;
+let cursorStressAt = 0;
 
 function notePitchClass(note) {
   return pitchClass[note.replace(/[0-9]/g, "")];
@@ -78,7 +103,13 @@ for (const [note, label, type] of notes) {
   piano.appendChild(key);
 }
 
-if (tutorialComplete) tutorialMarkers?.classList.add("hidden");
+// Only retain a coarse, local interaction timestamp; never record cursor paths or positions.
+piano.addEventListener("pointermove", () => {
+  const now = Date.now();
+  if (now - lastPianoPointerSignalAt < 1500) return;
+  lastPianoPointerSignalAt = now;
+  lastMeaningfulActivityAt = now;
+});
 
 async function ensureSynth() {
   if (!window.Tone) return null;
@@ -94,12 +125,20 @@ async function ensureSynth() {
 }
 
 async function toggleNote(note, key) {
+  const wasUnresolvedChord = !detectChord() && selected.size >= 3;
+  const wasRemoving = selected.has(note);
   if (selected.has(note)) {
     selected.delete(note);
   } else {
-    if (selected.size >= 4) return;
+    if (selected.size >= 4) {
+      lastMeaningfulActivityAt = Date.now();
+      recordUnsuccessfulAttempt();
+      return;
+    }
     selected.add(note);
   }
+  lastMeaningfulActivityAt = Date.now();
+  recordRepeatedNoteToggle(note);
 
   key.classList.toggle("active", selected.has(note));
   key.setAttribute("aria-pressed", selected.has(note) ? "true" : "false");
@@ -117,7 +156,25 @@ async function toggleNote(note, key) {
   } else {
     lastAutoPlayed = "";
     if (audio && selected.has(note)) audio.triggerAttackRelease(note, "8n");
+    if (selected.size >= 4 || (wasUnresolvedChord && wasRemoving)) recordUnsuccessfulAttempt();
   }
+  if (!selected.size && hintPending) revealNextHint();
+}
+
+function recordRepeatedNoteToggle(note) {
+  const now = Date.now();
+  const recent = (noteToggleHistory.get(note) || []).filter(time => now - time <= 8000);
+  recent.push(now);
+  noteToggleHistory.set(note, recent);
+
+  // Count repeated same-key toggles as a mild frustration cue, but rate-limit it per key.
+  const lastSignal = noteToggleLastSignal.get(note) || 0;
+  if (recent.length < 3 || now - lastSignal < 2500) return;
+  noteToggleLastSignal.set(note, now);
+  frustrationScore = Math.min(frustrationScore + 1, 8);
+  noteFidgetStressAt = now;
+  persistHintProgress();
+  accelerateSupportHint();
 }
 
 function detectChord() {
@@ -144,7 +201,7 @@ function updateInterface() {
   if (selected.size) canvas.classList.add(`active-${selected.size}`);
 
   const detected = detectChord();
-  updateChordTutorial(detected);
+  scheduleChordKeyFade(detected);
   if (!selected.size) {
     statusLabel.textContent = "";
     chordName.textContent = "Try a chord";
@@ -166,21 +223,301 @@ function updateInterface() {
     applyUnresolvedGrey(selected.size);
   }
 
+  updateChordTutorial(detected);
+  trackSuccessfulChord(detected);
   updateActiveKeyFill(detected);
   renderAchievements();
 }
 
-function updateChordTutorial(detected) {
-  if (!tutorialMarkers || tutorialMarkers.classList.contains("hidden")) return;
+function scheduleChordKeyFade(detected) {
+  if (chordFadeTimer) window.clearTimeout(chordFadeTimer);
+  chordFadeTimer = null;
+  document.querySelectorAll(".key.settled").forEach(key => key.classList.remove("settled"));
+  if (!detected) return;
 
-  for (const marker of tutorialMarkers.querySelectorAll(".tutorial-marker")) {
+  const expectedNotes = [...selected].sort();
+  const signature = chordSignature(detected);
+  chordFadeTimer = window.setTimeout(() => {
+    chordFadeTimer = null;
+    const currentChord = detectChord();
+    const currentNotes = [...selected].sort();
+    if (!currentChord || chordSignature(currentChord) !== signature) return;
+    if (currentNotes.length !== expectedNotes.length || currentNotes.some((note, index) => note !== expectedNotes[index])) return;
+    document.querySelectorAll(".key.active").forEach(key => key.classList.add("settled"));
+  }, 2000);
+}
+
+function updateChordTutorial(detected) {
+  if (!tutorialMarkers || !hintTarget) return;
+  chordHint.textContent = "";
+  for (const marker of piano.querySelectorAll(".tutorial-marker")) {
     marker.classList.toggle("reached", selected.has(marker.dataset.tutorialNote));
   }
 
-  if (detected?.root === 0 && detected.pattern.name === "Major") {
+  if (detected && chordSignature(detected) === hintTarget.name) hideChordHint();
+
+  if (!firstTutorialComplete && detected?.root === 0 && detected.pattern.name === "Major") {
+    firstTutorialComplete = true;
     sessionStorage.setItem("enchord-tutorial-complete", "true");
-    tutorialMarkers.classList.add("hidden");
+    hideChordHint();
   }
+}
+
+function chordSignature(detected) {
+  return `${pitchName[detected.root]} ${detected.pattern.name}`;
+}
+
+function persistHintProgress() {
+  sessionStorage.setItem("enchord-hint-progress", JSON.stringify({
+    streak: consecutiveSuccesses,
+    frustration: frustrationScore,
+    earlyFailures,
+    earlyChordSamples
+  }));
+}
+
+function estimateExperience() {
+  if (earlyFailures >= 4) return "learning";
+  if (earlyChordSamples.length < 3) return "unknown";
+  const intervals = earlyChordSamples.slice(1).map((sample, index) =>
+    (sample.time - earlyChordSamples[index].time) / 1000
+  );
+  const meanInterval = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+  if (meanInterval <= 8 && earlyFailures <= 1) return "experienced";
+  if (meanInterval >= 18 || earlyFailures >= 2) return "learning";
+  return "steady";
+}
+
+function currentHintDelayMs() {
+  const foundCount = discoveries.size;
+  const baseSeconds = Math.min(5 + Math.max(0, foundCount - 1) * 2, 15);
+  const frustrationAdjustment = Math.min(frustrationScore * 0.85, 3.5);
+  const experienceAdjustment = estimateExperience() === "experienced" ? -3 : estimateExperience() === "learning" ? 1 : 0;
+  const streakAdjustment = Math.min(Math.max(0, consecutiveSuccesses - 2) * 0.75, 3);
+  const supportAdjustment = getSupportNeedScore() >= 65 ? 1 : 0;
+  return Math.max(2.5, Math.min(20, baseSeconds - frustrationAdjustment - experienceAdjustment - supportAdjustment + streakAdjustment)) * 1000;
+}
+
+function getSupportNeedScore() {
+  const idleSeconds = Math.max(0, (Date.now() - lastMeaningfulActivityAt) / 1000);
+  const inactivitySignal = Math.min(30, idleSeconds * 1.5);
+  const retrySignal = Math.min(56, frustrationScore * 22);
+  const earlyStruggleSignal = earlyFailures >= 2 ? Math.min(24, (earlyFailures - 1) * 8) : 0;
+  const cursorStressSignal = cursorStressAt
+    ? 26 * Math.max(0, 1 - (Date.now() - cursorStressAt) / 25000)
+    : 0;
+  const noteFidgetSignal = noteFidgetStressAt
+    ? 22 * Math.max(0, 1 - (Date.now() - noteFidgetStressAt) / 20000)
+    : 0;
+  const experience = estimateExperience();
+  const experienceCredit = experience === "experienced" ? 22 : experience === "steady" ? 8 : 0;
+  const streakCredit = Math.min(20, Math.max(0, consecutiveSuccesses - 1) * 5);
+  return Math.max(0, Math.min(100, inactivitySignal + retrySignal + earlyStruggleSignal + cursorStressSignal + noteFidgetSignal - experienceCredit - streakCredit));
+}
+
+function nextUndiscoveredHint() {
+  for (const [root, patternName] of hintChordOrder) {
+    const name = `${pitchName[root]} ${patternName}`;
+    if (!discoveries.has(name)) {
+      const pattern = chordPatterns.find(item => item.name === patternName);
+      if (pattern) return { name, root, pattern };
+    }
+  }
+  for (let root = 0; root < 12; root++) {
+    for (const pattern of chordPatterns) {
+      const name = `${pitchName[root]} ${pattern.name}`;
+      if (!discoveries.has(name)) return { name, root, pattern };
+    }
+  }
+  return null;
+}
+
+function bestHintForCurrentSelection() {
+  const selectedPitches = selectedPitchClasses();
+  if (selectedPitches.size < 2) return null;
+
+  const candidates = [];
+  for (let root = 0; root < 12; root++) {
+    for (const pattern of chordPatterns) {
+      const name = `${pitchName[root]} ${pattern.name}`;
+      if (discoveries.has(name)) continue;
+      const chordPitches = new Set(pattern.intervals.map(interval => (root + interval) % 12));
+      if (![...selectedPitches].every(pitch => chordPitches.has(pitch))) continue;
+      const missing = pattern.intervals.filter(interval => !selectedPitches.has((root + interval) % 12));
+      if (!missing.length) continue;
+      const orderIndex = hintChordOrder.findIndex(([hintRoot, hintPattern]) => hintRoot === root && hintPattern === pattern.name);
+      candidates.push({ target: { name, root, pattern }, missingCount: missing.length, orderIndex: orderIndex < 0 ? 999 : orderIndex });
+    }
+  }
+  candidates.sort((a, b) => a.missingCount - b.missingCount || a.orderIndex - b.orderIndex);
+  return candidates[0]?.target || null;
+}
+
+function noteNameForPitchClass(pitch) {
+  return `${pitchName[pitch % 12].replace("♯", "#")}4`;
+}
+
+function noteNameForSemitone(semitone) {
+  return `${pitchName[semitone % 12].replace("♯", "#")}${4 + Math.floor(semitone / 12)}`;
+}
+
+function selectedPitchClasses() {
+  return new Set([...selected].map(notePitchClass));
+}
+
+function getHintCandidates(target) {
+  const targetNotes = target.pattern.intervals.map(interval => noteNameForPitchClass(target.root + interval));
+  const targetPitchClasses = new Set(target.pattern.intervals.map(interval => (target.root + interval) % 12));
+  const selectedPitches = selectedPitchClasses();
+  const selectedIsSubset = [...selectedPitches].every(pitch => targetPitchClasses.has(pitch));
+  const missing = targetNotes.filter(note => !selectedPitches.has(notePitchClass(note)));
+  return selectedIsSubset ? missing : targetNotes;
+}
+
+function renderChordHint(target, kind = "adaptive", revealedNotes = []) {
+  if (!tutorialMarkers || !target) return;
+  hintTarget = { ...target, revealedNotes: new Set(revealedNotes) };
+  piano.querySelectorAll(".tutorial-marker").forEach(marker => marker.remove());
+  tutorialMarkers.replaceChildren();
+  tutorialMarkers.classList.remove("hidden");
+  tutorialMarkers.dataset.hintKind = kind;
+  chordHint.textContent = "";
+
+  const targets = target.pattern.intervals.map(interval => noteNameForPitchClass(target.root + interval));
+  const selectedPitches = selectedPitchClasses();
+  const visibleNotes = targets.filter(note =>
+    hintTarget.revealedNotes.has(note) || selectedPitches.has(notePitchClass(note))
+  );
+
+  for (const noteName of visibleNotes) {
+    const key = piano.querySelector(`[data-note="${noteName}"]`);
+    if (!key) continue;
+    const marker = document.createElement("span");
+    marker.className = "tutorial-marker";
+    marker.dataset.tutorialNote = noteName;
+    marker.setAttribute("aria-hidden", "true");
+    marker.classList.toggle("reached", selected.has(noteName));
+    key.appendChild(marker);
+  }
+}
+
+function hideChordHint() {
+  if (hintTimer) window.clearTimeout(hintTimer);
+  if (hintStageTimer) window.clearTimeout(hintStageTimer);
+  hintTimer = null;
+  hintStageTimer = null;
+  hintPending = false;
+  hintTarget = null;
+  piano.querySelectorAll(".tutorial-marker").forEach(marker => marker.remove());
+  tutorialMarkers?.classList.add("hidden");
+  chordHint.textContent = "";
+}
+
+function revealNextHint() {
+  if (hintTarget || discoveries.size === 0) return;
+  const target = bestHintForCurrentSelection() || nextUndiscoveredHint();
+  if (!target) return;
+  const candidates = getHintCandidates(target);
+  const urgency = getSupportNeedScore();
+  const initialRevealCount = urgency >= 70 ? Math.min(2, candidates.length) : 1;
+  renderChordHint(target, "adaptive", candidates.slice(0, initialRevealCount));
+  hintPending = false;
+  scheduleHintStage();
+}
+
+function scheduleHintStage() {
+  if (!hintTarget || hintStageTimer) return;
+  const candidates = getHintCandidates(hintTarget);
+  const revealed = hintTarget.revealedNotes;
+  const remaining = candidates.filter(note => !revealed.has(note));
+  if (!remaining.length) return;
+  const urgency = getSupportNeedScore();
+  const recentExploration = Date.now() - lastMeaningfulActivityAt < 2500;
+  const delay = urgency >= 70 ? 1100 : urgency >= 40 ? 1900 : recentExploration ? 4300 : 3200;
+  hintStageTimer = window.setTimeout(() => {
+    hintStageTimer = null;
+    if (!hintTarget) return;
+    const nextCandidates = getHintCandidates(hintTarget);
+    const nextNote = nextCandidates.find(note => !hintTarget.revealedNotes.has(note));
+    if (!nextNote) return;
+    const revealedNotes = [...hintTarget.revealedNotes, nextNote];
+    // Keep the completion self-earned: reveal note locations only; never toggle a key for the player.
+    renderChordHint(hintTarget, "adaptive", revealedNotes);
+    if (getSupportNeedScore() >= 85) {
+      const allRemaining = getHintCandidates(hintTarget).filter(note => !hintTarget.revealedNotes.has(note));
+      renderChordHint(hintTarget, "adaptive", [...hintTarget.revealedNotes, ...allRemaining]);
+    }
+    scheduleHintStage();
+  }, delay);
+}
+
+function scheduleNextHint(fromSuccess = false) {
+  if (!firstTutorialComplete || discoveries.size === 0 || hintTarget) return;
+  if (hintTimer) window.clearTimeout(hintTimer);
+  if (fromSuccess || !lastSuccessAt) lastSuccessAt = Date.now();
+  const dueAt = lastSuccessAt + currentHintDelayMs();
+  hintTimer = window.setTimeout(() => {
+    hintTimer = null;
+    revealNextHint();
+  }, Math.max(0, dueAt - Date.now()));
+}
+
+function trackSuccessfulChord(detected) {
+  const signature = detected ? chordSignature(detected) : null;
+  if (!signature) {
+    lastObservedChord = null;
+    return;
+  }
+  if (signature === lastObservedChord) return;
+
+  lastObservedChord = signature;
+  consecutiveSuccesses += 1;
+  frustrationScore = 0;
+  lastFailedCombination = "";
+  lastSuccessAt = Date.now();
+  lastMeaningfulActivityAt = lastSuccessAt;
+  if (earlyChordSamples.length < 4 && !earlyChordSamples.some(sample => sample.name === signature)) {
+    earlyChordSamples.push({ name: signature, time: lastSuccessAt });
+  }
+  persistHintProgress();
+  hideChordHint();
+  scheduleNextHint(true);
+}
+
+function recordUnsuccessfulAttempt() {
+  const failedSignature = [...selected].sort().join("+");
+  if (failedSignature === lastFailedCombination) return;
+  lastFailedCombination = failedSignature;
+  frustrationScore = Math.min(frustrationScore + 1, 8);
+  earlyFailures += 1;
+  consecutiveSuccesses = 0;
+  persistHintProgress();
+  if (!firstTutorialComplete) return;
+  if (hintTarget) {
+    if (getSupportNeedScore() >= 70) {
+      const remaining = getHintCandidates(hintTarget).filter(note => !hintTarget.revealedNotes.has(note));
+      renderChordHint(hintTarget, "adaptive", [...hintTarget.revealedNotes, ...remaining]);
+    }
+    return;
+  }
+  if (!lastSuccessAt) return;
+  if (hintTimer) window.clearTimeout(hintTimer);
+  const remaining = Math.max(0, lastSuccessAt + currentHintDelayMs() - Date.now());
+  hintTimer = window.setTimeout(() => {
+    hintTimer = null;
+    revealNextHint();
+  }, remaining);
+}
+
+function initializeAdaptiveHints() {
+  if (!tutorialMarkers) return;
+  if (!firstTutorialComplete) {
+    const major = chordPatterns.find(item => item.name === "Major");
+    renderChordHint({ name: "C Major", root: 0, pattern: major }, "intro", ["C4", "E4", "G4"]);
+    return;
+  }
+  tutorialMarkers.classList.add("hidden");
+  if (discoveries.size) scheduleNextHint();
 }
 
 function updateActiveKeyFill(detected) {
@@ -420,6 +757,7 @@ function clearNotes() {
   lastAutoPlayed = "";
   canvas.classList.remove("chord");
   updateInterface();
+  if (hintPending) revealNextHint();
 }
 
 document.querySelector(".achievements-button").addEventListener("click", event => {
@@ -561,6 +899,7 @@ function animateBlobs(time) {
 
 requestAnimationFrame(animateBlobs);
 renderAchievements();
+initializeAdaptiveHints();
 
 const cursorOrb = document.querySelector(".cursor-orb");
 const cursorTrail = document.querySelector(".cursor-trail");
@@ -570,6 +909,55 @@ let orbX = cursorX;
 let orbY = cursorY;
 let previousCursorX = cursorX;
 let previousCursorY = cursorY;
+let previousCursorTime = 0;
+let previousCursorDelta = { x: 0, y: 0, speed: 0 };
+let cursorReversals = [];
+let lastCursorSupportSignalAt = Number.NEGATIVE_INFINITY;
+
+function observeCursorStrain(event, dx, dy) {
+  if (!piano.contains(event.target) || !selected.size || detectChord()) return;
+  if (event.pointerType === "touch") return;
+
+  const now = event.timeStamp;
+  const elapsed = Math.max(1, now - previousCursorTime);
+  const speed = Math.hypot(dx, dy) / elapsed * 1000;
+  const previousSpeed = previousCursorDelta.speed;
+  if (speed >= 700 && previousSpeed >= 700) {
+    const dot = dx * previousCursorDelta.x + dy * previousCursorDelta.y;
+    const normalizedDot = dot / (Math.hypot(dx, dy) * Math.hypot(previousCursorDelta.x, previousCursorDelta.y));
+    if (normalizedDot < -0.62) cursorReversals.push(now);
+  }
+
+  cursorReversals = cursorReversals.filter(time => now - time <= 4200);
+  previousCursorTime = now;
+  previousCursorDelta = { x: dx, y: dy, speed };
+
+  if (cursorReversals.length >= 5 && now - lastCursorSupportSignalAt >= 7000) {
+    cursorReversals = [];
+    lastCursorSupportSignalAt = now;
+    cursorStressAt = Date.now();
+    // This is a soft, local support signal—not a stored cursor trail or a displayed attention score.
+    frustrationScore = Math.min(frustrationScore + 1, 8);
+    persistHintProgress();
+    accelerateSupportHint();
+  }
+}
+
+function accelerateSupportHint() {
+  if (!firstTutorialComplete || discoveries.size === 0) return;
+  if (hintTarget) {
+    if (getSupportNeedScore() >= 65) {
+      const remaining = getHintCandidates(hintTarget).filter(note => !hintTarget.revealedNotes.has(note));
+      renderChordHint(hintTarget, "adaptive", [...hintTarget.revealedNotes, ...remaining]);
+    }
+    return;
+  }
+  if (hintTimer) window.clearTimeout(hintTimer);
+  hintTimer = window.setTimeout(() => {
+    hintTimer = null;
+    revealNextHint();
+  }, getSupportNeedScore() >= 75 ? 900 : 1800);
+}
 
 canvas.addEventListener("pointermove", event => {
   cursorX = event.clientX;
@@ -578,6 +966,7 @@ canvas.addEventListener("pointermove", event => {
 
   const dx = cursorX - previousCursorX;
   const dy = cursorY - previousCursorY;
+  observeCursorStrain(event, dx, dy);
   const speed = Math.hypot(dx, dy);
   if (speed > 3 && cursorTrail) {
     const drop = document.createElement("span");
