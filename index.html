@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f6f2">
   <title>EnChord</title>
-  <link rel="stylesheet" href="./static/style.css?v=6">
+  <link rel="stylesheet" href="./static/style.css?v=11">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" defer></script>
-  <script src="./static/app.js?v=6" defer></script>
+  <script src="./static/app.js?v=9" defer></script>
 </head>
 <body>
   <main class="canvas">
@@ -37,13 +37,18 @@
 
     <section class="stage" aria-label="Chord discovery piano">
       <div class="feedback" aria-live="polite">
-        <p class="eyebrow" id="statusLabel">Silence</p>
+        <p class="eyebrow" id="statusLabel"></p>
         <h1 id="chordName">Try a chord</h1>
         <p class="hint" id="chordHint"></p>
       </div>
 
       <div class="piano-shell">
         <div id="piano" class="piano" role="group" aria-label="C4 to C5 piano keys"></div>
+        <div class="tutorial-markers" aria-hidden="true">
+          <span class="tutorial-marker" data-tutorial-note="C4"></span>
+          <span class="tutorial-marker" data-tutorial-note="E4"></span>
+          <span class="tutorial-marker" data-tutorial-note="G4"></span>
+        </div>
       </div>
     </section>
 

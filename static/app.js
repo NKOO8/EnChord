@@ -53,6 +53,8 @@ let selected = new Set();
 let synth = null;
 let jingleSynth = null;
 let discoveries = new Map();
+const tutorialMarkers = document.querySelector(".tutorial-markers");
+const tutorialComplete = sessionStorage.getItem("enchord-tutorial-complete") === "true";
 const storedDiscoveries = JSON.parse(sessionStorage.getItem("enchord-discoveries") || "[]");
 for (const entry of storedDiscoveries) {
   if (Array.isArray(entry)) discoveries.set(entry[0], entry[1]);
@@ -75,6 +77,8 @@ for (const [note, label, type] of notes) {
   key.addEventListener("click", () => toggleNote(note, key));
   piano.appendChild(key);
 }
+
+if (tutorialComplete) tutorialMarkers?.classList.add("hidden");
 
 async function ensureSynth() {
   if (!window.Tone) return null;
@@ -140,8 +144,9 @@ function updateInterface() {
   if (selected.size) canvas.classList.add(`active-${selected.size}`);
 
   const detected = detectChord();
+  updateChordTutorial(detected);
   if (!selected.size) {
-    statusLabel.textContent = "Silence";
+    statusLabel.textContent = "";
     chordName.textContent = "Try a chord";
     chordHint.textContent = "";
     applyPalette(["#d8d8d2", "#e4e4de", "#cbcdd0", "#e9e8e2"]);
@@ -163,6 +168,19 @@ function updateInterface() {
 
   updateActiveKeyFill(detected);
   renderAchievements();
+}
+
+function updateChordTutorial(detected) {
+  if (!tutorialMarkers || tutorialMarkers.classList.contains("hidden")) return;
+
+  for (const marker of tutorialMarkers.querySelectorAll(".tutorial-marker")) {
+    marker.classList.toggle("reached", selected.has(marker.dataset.tutorialNote));
+  }
+
+  if (detected?.root === 0 && detected.pattern.name === "Major") {
+    sessionStorage.setItem("enchord-tutorial-complete", "true");
+    tutorialMarkers.classList.add("hidden");
+  }
 }
 
 function updateActiveKeyFill(detected) {

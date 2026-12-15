@@ -36,13 +36,18 @@
 
     <section class="stage" aria-label="Chord discovery piano">
       <div class="feedback" aria-live="polite">
-        <p class="eyebrow" id="statusLabel">Silence</p>
+        <p class="eyebrow" id="statusLabel"></p>
         <h1 id="chordName">Try a chord</h1>
         <p class="hint" id="chordHint"></p>
       </div>
 
       <div class="piano-shell">
         <div id="piano" class="piano" role="group" aria-label="C4 to C5 piano keys"></div>
+        <div class="tutorial-markers" aria-hidden="true">
+          <span class="tutorial-marker" data-tutorial-note="C4"></span>
+          <span class="tutorial-marker" data-tutorial-note="E4"></span>
+          <span class="tutorial-marker" data-tutorial-note="G4"></span>
+        </div>
       </div>
     </section>
 
