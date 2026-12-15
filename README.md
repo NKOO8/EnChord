@@ -30,3 +30,5 @@ Open `http://127.0.0.1:5000`.
 - Animated gradient feedback for 1–4 selected notes
 - Common chord recognition
 - Session-based achievement collection
+
+- BTW this is mostly vibecoded i get its kinda mid :(
