@@ -141,7 +141,7 @@ function updateInterface() {
   const detected = detectChord();
   if (!selected.size) {
     statusLabel.textContent = "Silence";
-    chordName.textContent = "Play a chord";
+    chordName.textContent = "Try a chord";
     chordHint.textContent = "";
     applyPalette(["#d8d8d2", "#e4e4de", "#cbcdd0", "#e9e8e2"]);
   } else if (detected) {
