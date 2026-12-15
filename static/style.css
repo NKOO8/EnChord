@@ -114,13 +114,16 @@ button { font: inherit; color: inherit; }
 }
 
 .achievement-count {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
-  width: 29px;
-  height: 29px;
-  border: 1px solid var(--line);
+  width: 27px;
+  height: 27px;
+  border: 1px solid rgba(23,25,22,.06);
   border-radius: 50%;
-  background: rgba(255,255,255,.42);
+  background: rgba(255,255,255,.58);
+  font-size: 11px;
 }
 
 .stage {
@@ -473,3 +476,34 @@ button { font: inherit; color: inherit; }
 .canvas.unresolved-3 .blob-b,
 .canvas.unresolved-3 .blob-c { background: #595a56 !important; opacity: .96 !important; }
 .canvas.unresolved-4 .blob { background: #4d4e4a !important; opacity: 1 !important; }
+
+.achievement-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+
+.achievement-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 34px;
+  height: 34px;
+  overflow: visible;
+  transform: rotate(-90deg);
+}
+
+.achievement-ring circle {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.progress-track { stroke: rgba(23,25,22,.10); }
+.progress-fill {
+  stroke: var(--ink);
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset .75s cubic-bezier(.2,.75,.2,1);
+}

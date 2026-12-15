@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f6f2">
   <title>EnChord</title>
-  <link rel="stylesheet" href="./static/style.css?v=5">
+  <link rel="stylesheet" href="./static/style.css?v=6">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" defer></script>
-  <script src="./static/app.js?v=5" defer></script>
+  <script src="./static/app.js?v=6" defer></script>
 </head>
 <body>
   <main class="canvas">
@@ -25,7 +25,13 @@
       </button>
       <button class="achievements-button" type="button" aria-expanded="false" aria-controls="achievements">
         <span>Discoveries</span>
-        <span class="achievement-count">0</span>
+        <span class="achievement-ring" role="progressbar" aria-label="Leading chord family progress" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0">
+          <svg viewBox="0 0 34 34" aria-hidden="true">
+            <circle class="progress-track" cx="17" cy="17" r="14.5"></circle>
+            <circle class="progress-fill" cx="17" cy="17" r="14.5" pathLength="100"></circle>
+          </svg>
+          <span class="achievement-count">0</span>
+        </span>
       </button>
     </header>
 

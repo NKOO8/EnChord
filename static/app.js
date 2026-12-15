@@ -282,6 +282,8 @@ function renderAchievements() {
     { title: "Altered chords", families: ["diminished", "augmented"] }
   ];
 
+  const progressData = [];
+
   if (!discoveries.size) {
     achievementList.innerHTML = `<p class="achievement-empty">Discover your first chord.</p>`;
   } else {
@@ -330,6 +332,26 @@ function renderAchievements() {
       chordContainer.innerHTML = `<p class="group-empty">No discoveries</p>`;
     }
     achievementList.appendChild(section);
+
+    progressData.push({ title: group.title, roots: roots.size, discoveries: entries.length });
+  }
+
+  const leader = [...progressData].sort((a, b) => b.roots - a.roots || b.discoveries - a.discoveries)[0];
+  const ring = countElement.closest(".achievement-ring");
+  const fill = ring?.querySelector(".progress-fill");
+  const found = leader?.roots || 0;
+  const remaining = Math.max(0, 12 - found);
+  const percent = discoveries.size ? found / 12 * 100 : 0;
+
+  if (fill) fill.style.strokeDashoffset = `${100 - percent}`;
+  if (ring) {
+    ring.setAttribute("aria-valuenow", String(found));
+    ring.setAttribute("aria-valuetext", leader && found
+      ? `${leader.title}: ${found} of 12 roots, ${remaining} left`
+      : "No roots discovered yet");
+    ring.title = leader && found
+      ? `${leader.title}: ${remaining} ${remaining === 1 ? "root" : "roots"} left`
+      : "Discover your first chord";
   }
 }
 
