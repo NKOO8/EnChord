@@ -85,7 +85,7 @@ async function ensureSynth() {
   await Tone.start();
   if (!synth) {
     synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: "triangle" },
+      oscillator: { type: "custom", partials: [1, 0.16, 0.06, 0.025] },
       envelope: { attack: 0.02, decay: 0.25, sustain: 0.28, release: 1.2 }
     }).toDestination();
     synth.volume.value = -8;
@@ -237,11 +237,36 @@ function addDiscovery(name, symbol, detected) {
     notation: `${rootName}${chordNotation[detected.pattern.name]}`,
     breakdown,
     formula: `${detected.pattern.intervals.join("–")} semitones`,
-    family: detected.pattern.family
+    family: detected.pattern.family,
+    notes: detected.pattern.intervals.map(interval => {
+      const semitone = detected.root + interval;
+      const noteName = pitchName[semitone % 12].replace("♯", "#");
+      return `${noteName}${4 + Math.floor(semitone / 12)}`;
+    })
   });
   sessionStorage.setItem("enchord-discoveries", JSON.stringify([...discoveries.entries()]));
   playDiscoveryJingle(detected);
   showDiscoveryReveal(name);
+}
+
+async function replayDiscovery(name) {
+  const details = discoveries.get(name);
+  if (!details) return;
+
+  let chordNotes = details.notes;
+  if (!Array.isArray(chordNotes) || !chordNotes.length) {
+    const [rootName, ...typeParts] = name.split(" ");
+    const root = pitchClass[rootName.replace("♯", "#")];
+    const pattern = chordPatterns.find(item => item.name === typeParts.join(" "));
+    if (root === undefined || !pattern) return;
+    chordNotes = pattern.intervals.map(interval => {
+      const semitone = root + interval;
+      return `${pitchName[semitone % 12].replace("♯", "#")}${4 + Math.floor(semitone / 12)}`;
+    });
+  }
+
+  const audio = await ensureSynth();
+  if (audio) audio.triggerAttackRelease(chordNotes, "2n");
 }
 
 async function playDiscoveryJingle(detected) {
@@ -341,7 +366,12 @@ function renderAchievements() {
         <div class="achievement compact">
           <span class="achievement-symbol">${details?.symbol || name.split(" ")[0]}</span>
           <div class="achievement-info">
-            <span class="achievement-name">${name}</span>
+            <span class="achievement-title-row">
+              <span class="achievement-name">${name}</span>
+              <button class="replay-chord" type="button" data-replay="${encodeURIComponent(name)}" aria-label="Replay ${name}" title="Replay chord">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3V5L6 8H3Z"/><path d="M13 7a4 4 0 0 1 0 6M15 4.5a7.5 7.5 0 0 1 0 11"/></svg>
+              </button>
+            </span>
             <span class="achievement-notation">${details?.notation || name}</span>
             <span class="achievement-breakdown">${details?.breakdown ? details.breakdown.join(" · ") : ""}</span>
           </div>
@@ -372,6 +402,13 @@ function renderAchievements() {
       : "Discover your first chord";
   }
 }
+
+achievementList.addEventListener("click", event => {
+  const replayButton = event.target.closest(".replay-chord");
+  if (!replayButton) return;
+  event.stopPropagation();
+  replayDiscovery(decodeURIComponent(replayButton.dataset.replay));
+});
 
 function clearNotes() {
   selected.clear();

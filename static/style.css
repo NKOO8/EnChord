@@ -343,7 +343,43 @@ button { font: inherit; color: inherit; }
 }
 
 .achievement-info { display: grid; gap: 5px; }
+.achievement-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .achievement-name { font-size: 13px; font-weight: 650; }
+.replay-chord {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  width: 27px;
+  height: 27px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(23,25,22,.58);
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.replay-chord:hover {
+  color: var(--ink);
+  background: rgba(23,25,22,.06);
+  border-color: rgba(23,25,22,.32);
+  transform: scale(1.06);
+}
+.replay-chord:active { transform: scale(.94); }
+.replay-chord svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .achievement-notation {
   font-family: Georgia, serif;
   font-size: 18px;
