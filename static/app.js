@@ -99,6 +99,8 @@ async function toggleNote(note, key) {
   key.classList.toggle("active", selected.has(note));
   key.setAttribute("aria-pressed", selected.has(note) ? "true" : "false");
 
+  updateInterface();
+
   const audio = await ensureSynth();
   const detectedAfterClick = detectChord();
   if (detectedAfterClick) {
@@ -111,7 +113,6 @@ async function toggleNote(note, key) {
     lastAutoPlayed = "";
     if (audio && selected.has(note)) audio.triggerAttackRelease(note, "8n");
   }
-  updateInterface();
 }
 
 function detectChord() {
