@@ -194,17 +194,23 @@ button { font: inherit; color: inherit; }
   bottom: 20px;
   width: 12px;
   height: 12px;
-  border: 1px solid #171916;
-  border-radius: 50%;
-  background: transparent;
+  border: 1.5px solid #181a17;
+  border-radius: 4px;
+  background: #ffffff;
   transform: translateX(-50%);
   pointer-events: none;
+  transition: 200ms ease;
 }
 
 .key.black .tutorial-marker { bottom: 7px; }
 
 .tutorial-marker.reached {
-  border-color: #171916;
+  border-color: #ffffff;
+  border-radius: 10px;
+  width: 24px;
+  height: 6px;
+  transition: 200ms ease;
+
 }
 
 .piano {
