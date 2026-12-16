@@ -217,6 +217,8 @@ function updateInterface() {
     addDiscovery(discovery, pitchName[detected.root], detected);
   } else {
     statusLabel.textContent = `${selected.size} note${selected.size === 1 ? "" : "s"} selected`;
+    if (selected.size === 4) {
+      statusLabel.textContent = `maximum note${selected.size === 1 ? "" : "s"} selected`;}
     chordName.textContent = selected.size === 1 ? pitchName[notePitchClass([...selected][0])] : "Finish the chord.";
     chordHint.textContent = "";
     canvas.classList.add(`unresolved-${selected.size}`);
